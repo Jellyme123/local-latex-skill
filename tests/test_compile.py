@@ -22,3 +22,48 @@ class LocalBuild(unittest.TestCase):
             self.assertNotEqual(subprocess.run(cmd).returncode, 0)
             self.assertEqual(pdf.read_bytes(), original)
             self.assertIn(b"Undefined control sequence", pdf.with_suffix(".build.log").read_bytes())
+
+    def run_example(self, name, *options):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        folder = Path(temp.name)
+        src = folder / name
+        original = (ROOT / "examples" / name).read_bytes()
+        src.write_bytes(original)
+        result = subprocess.run([sys.executable, str(ROOT / "local-latex/scripts/compile.py"),
+                                 "--offline", str(src), *options], capture_output=True, text=True)
+        self.assertEqual(src.read_bytes(), original)
+        return folder / "build", result
+
+    def test_retry_limit(self):
+        out, result = self.run_example("repair.tex", "--retries", "1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((out / "repair.pdf").exists())
+        self.assertEqual(result.stderr.count("Retry:"), 1)
+
+    def test_corrected_copy(self):
+        out, result = self.run_example("repair.tex")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        fixed, = out.glob("repair.fixed-*.tex")
+        self.assertIn(r"\section{Results}", fixed.read_text())
+        self.assertIn(r"Research \& development", fixed.read_text())
+        self.assertTrue((out / "repair.pdf").is_file())
+
+    def test_visual_feedback(self):
+        import json
+        out, result = self.run_example("layout.tex")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        review, = out.glob("layout.review-*")
+        report = json.loads((review / "report.json").read_text())
+        self.assertIn("Overfull", str(report["warnings"]))
+        first, second = report["pages"]
+        self.assertIn("right edge", str(first["issues"]))
+        self.assertIn("Blank page", str(second["issues"]))
+        for page in report["pages"]:
+            self.assertIn(page["image"], (review / "index.html").read_text(encoding="utf-8"))
+            self.assertTrue((review / page["image"]).read_bytes().startswith(b"\x89PNG"))
+
+    def test_no_review(self):
+        out, result = self.run_example("hello.tex", "--no-review")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(list(out.glob("*.review-*")))

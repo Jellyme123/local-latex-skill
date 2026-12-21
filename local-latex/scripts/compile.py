@@ -1,75 +1,118 @@
-"""Compile one LaTeX project locally with Tectonic."""
+"""Compile a trusted LaTeX project locally, retry common errors and review the PDF."""
 import argparse
-import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
 
+from repair import repair
+from review import review
+from runtime import compiler
 
-def compiler():
-    if os.environ.get("TECTONIC_BIN"):
-        return shutil.which(os.environ["TECTONIC_BIN"])
-    bundled = Path.home() / ".cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/tectonic"
-    return shutil.which("tectonic") or shutil.which(str(bundled))
+
+def attempt(engine, src, work, args):
+    cmd = [engine, "--untrusted", "--keep-logs", "--outdir", str(work)]
+    if args.offline:
+        cmd.append("--only-cached")
+    cmd.extend(["--", str(src)])
+    try:
+        result = subprocess.run(cmd, cwd=src.parent, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=args.timeout)
+        console = result.stdout.decode(errors="replace")
+        status = result.returncode
+    except subprocess.TimeoutExpired:
+        return 124, "Compilation timed out.\n", None
+    print(console.rstrip(), file=sys.stderr)
+    details = work / src.with_suffix(".log").name
+    if details.is_file():
+        console += "\n" + details.read_text(errors="replace")
+    return status, console, work / src.with_suffix(".pdf").name
+
+
+def build(src, out, args):
+    engine = compiler(args.offline)
+    log = out / (src.stem + ".build.log")
+    pdf = out / src.with_suffix(".pdf").name
+    print("Log:", log, file=sys.stderr)
+    edits = []
+    text = None
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        root = Path(tmp)
+        history = root / "history"
+        for index in range(args.retries + 1):
+            work = root / str(index)
+            work.mkdir()
+            current = src
+            if edits:
+                with tempfile.NamedTemporaryFile(dir=src.parent, suffix=".tex",
+                                                 mode="w", encoding="utf-8", delete=False) as f:
+                    current = Path(f.name)
+                    f.write(text)
+            try:
+                status, transcript, candidate = attempt(engine, current, work, args)
+            finally:
+                if edits:
+                    current.unlink(missing_ok=True)
+            with history.open("a", encoding="utf-8") as stream:
+                stream.write(f"\nAttempt {index + 1}: {edits[-1] if edits else 'original'}\n{transcript}")
+            if status == 0 and candidate and candidate.is_file():
+                with candidate.open("rb") as stream:
+                    if stream.read(5) == b"%PDF-":
+                        break
+            if index < args.retries and status and status != 124:
+                if text is None:
+                    try:
+                        text = src.read_bytes().decode("utf-8")
+                    except UnicodeDecodeError:
+                        text = ""
+                change = repair(text, current.name, transcript)
+                if change:
+                    text, message = change
+                    edits.append(message)
+                    print("Retry:", message, file=sys.stderr)
+                    continue
+            history.replace(log)
+            print("Build failed. No new PDF published.", file=sys.stderr)
+            return status or 1
+        history.replace(log)
+        if edits:
+            with tempfile.NamedTemporaryFile(dir=out, prefix=src.stem + ".fixed-",
+                                             suffix=".tex", delete=False) as fixed:
+                fixed.write(text.encode("utf-8"))
+            print("Corrected copy:", fixed.name, file=sys.stderr)
+        candidate.replace(pdf)
+    print(pdf, flush=True)
+    if not args.no_review:
+        try:
+            path, issues = review(pdf, transcript, args.offline)
+        except Exception as exc:
+            print("PDF saved, review failed:", exc, file=sys.stderr)
+            return 3
+        print("Review:", path, *issues, sep="\n", file=sys.stderr)
+    return 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("-o", "--outdir", type=Path, help="default: build beside the source")
-    parser.add_argument("--offline", action="store_true", help="only use cached TeX resources")
-    parser.add_argument("--timeout", type=int, default=300, help="seconds (default 300)")
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--timeout", type=int, default=300, help="seconds per attempt")
+    parser.add_argument("--retries", type=int, choices=range(4), default=3)
+    parser.add_argument("--no-review", action="store_true")
     args = parser.parse_args()
     src = args.source.resolve()
     if not src.is_file() or src.suffix.lower() != ".tex":
         parser.error("expected an existing .tex file")
     if args.timeout <= 0:
         parser.error("timeout must be positive")
-    engine = compiler()
-    if not engine:
-        parser.error("Install Tectonic (macOS: brew install tectonic) or set TECTONIC_BIN")
     out = (args.outdir or src.parent / "build").resolve()
     out.mkdir(parents=True, exist_ok=True)
-    pdf = src.with_suffix(".pdf").name
-    log = out / (src.stem + ".build.log")
-    # Stage each run separately so an old PDF cannot pass as a new result.
-    with tempfile.TemporaryDirectory(dir=out) as tmp:
-        cmd = [engine, "--untrusted", "--keep-logs", "--outdir", tmp]
-        if args.offline:
-            cmd.append("--only-cached")
-        cmd.extend(["--", str(src)])
-        with open(Path(tmp) / "console.txt", "wb") as stream:
-            try:
-                result = subprocess.run(cmd, cwd=src.parent, stdout=stream,
-                                        stderr=subprocess.STDOUT, timeout=args.timeout)
-                status = result.returncode
-            except subprocess.TimeoutExpired:
-                stream.write(b"\nCompilation timed out.\n")
-                status = 124
-        console = (Path(tmp) / "console.txt").read_bytes()
-        details = (Path(tmp) / pdf).with_suffix(".log")
-        report = Path(tmp) / "report.txt"
-        report.write_bytes(console + (b"\n" + details.read_bytes() if details.exists() else b""))
-        report.replace(log)
-        print(console.decode(errors="replace").rstrip(), file=sys.stderr)
-        print("Log:", log, file=sys.stderr)
-        candidate = Path(tmp) / pdf
-        if status or not candidate.is_file():
-            print("Build failed. No new PDF published.", file=sys.stderr)
-            return status or 1
-        with candidate.open("rb") as stream:
-            if stream.read(5) != b"%PDF-":
-                print("Invalid PDF header", file=sys.stderr)
-                return 1
-        candidate.replace(out / pdf)
-        print(out / pdf)
-    return 0
+    return build(src, out, args)
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except OSError as error:
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         sys.exit(str(error))
