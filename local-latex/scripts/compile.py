@@ -34,9 +34,11 @@ def attempt(engine, src, work, args):
         cmd.append("--only-cached")
     cmd.extend(["--", str(src)])
     try:
-        result = subprocess.run(cmd, cwd=src.parent, env=tex_environment(work),
-                                stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, timeout=args.timeout)
+        # Windows Fontconfig can fail to open a config under a Unicode project path.
+        with tempfile.TemporaryDirectory() as cfg:
+            result = subprocess.run(cmd, cwd=src.parent, env=tex_environment(Path(cfg)),
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    timeout=args.timeout)
         console = result.stdout.decode(errors="replace")
         status = result.returncode
     except subprocess.TimeoutExpired:

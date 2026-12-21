@@ -16,6 +16,8 @@ class LocalBuild(unittest.TestCase):
                    "--offline", str(src)]
             pdf = src.parent / "build/main file.pdf"
             self.assertEqual(subprocess.check_output(cmd, text=True).strip(), str(pdf.resolve()))
+            log = pdf.with_suffix(".build.log").read_bytes()
+            self.assertNotIn(b"Fontconfig error: Cannot load default config file", log)
             original = pdf.read_bytes()
             self.assertTrue(original.startswith(b"%PDF-"))
             src.write_text(r"\undefinedCommandHere", encoding="utf-8")
