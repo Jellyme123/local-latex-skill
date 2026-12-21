@@ -1,0 +1,37 @@
+name: Cross-platform LaTeX
+on:
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install both skills and compile from a cold cache
+        run: python install.py
+      - name: Run offline regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Exercise the installed scripts
+        shell: bash
+        run: |
+          python "$HOME/.claude/skills/local-latex/scripts/compile.py" --offline examples/repair.tex
+          python "$HOME/.codex/skills/local-latex/scripts/compile.py" --offline examples/layout.tex
