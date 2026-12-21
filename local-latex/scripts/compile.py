@@ -1,5 +1,6 @@
 """Compile a trusted LaTeX project locally, retry common errors and review the PDF."""
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -7,7 +8,24 @@ import tempfile
 
 from repair import repair
 from review import review
-from runtime import compiler
+from runtime import compiler, CACHE
+
+
+def tex_environment(work):
+    env = os.environ.copy()
+    if os.name == "nt" and not (env.get("FONTCONFIG_FILE") or env.get("FONTCONFIG_PATH")):
+        from xml.sax.saxutils import escape
+        # Standalone Windows Tectonic has no bundled fonts.conf.
+        fonts = [Path(env["WINDIR"]) / "Fonts"]
+        if env.get("LOCALAPPDATA"):
+            fonts.append(Path(env["LOCALAPPDATA"]) / "Microsoft/Windows/Fonts")
+        config = work / "fonts.conf"
+        dirs = "".join(f"<dir>{escape(path.as_posix())}</dir>" for path in fonts)
+        cache = escape((CACHE / "fontconfig").as_posix())
+        config.write_text(f"<fontconfig>{dirs}<cachedir>{cache}</cachedir></fontconfig>",
+                          encoding="utf-8")
+        env["FONTCONFIG_FILE"] = str(config)
+    return env
 
 
 def attempt(engine, src, work, args):
@@ -16,7 +34,8 @@ def attempt(engine, src, work, args):
         cmd.append("--only-cached")
     cmd.extend(["--", str(src)])
     try:
-        result = subprocess.run(cmd, cwd=src.parent, stdout=subprocess.PIPE,
+        result = subprocess.run(cmd, cwd=src.parent, env=tex_environment(work),
+                                stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, timeout=args.timeout)
         console = result.stdout.decode(errors="replace")
         status = result.returncode
@@ -45,9 +64,9 @@ def build(src, out, args):
             current = src
             if edits:
                 with tempfile.NamedTemporaryFile(dir=src.parent, suffix=".tex",
-                                                 mode="w", encoding="utf-8", delete=False) as f:
+                                                 mode="wb", delete=False) as f:
                     current = Path(f.name)
-                    f.write(text)
+                    f.write(text.encode("utf-8"))
             try:
                 status, transcript, candidate = attempt(engine, current, work, args)
             finally:

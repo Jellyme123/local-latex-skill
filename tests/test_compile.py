@@ -23,12 +23,14 @@ class LocalBuild(unittest.TestCase):
             self.assertEqual(pdf.read_bytes(), original)
             self.assertIn(b"Undefined control sequence", pdf.with_suffix(".build.log").read_bytes())
 
-    def run_example(self, name, *options):
+    def run_example(self, name, *options, crlf=False):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         folder = Path(temp.name)
         src = folder / name
         original = (ROOT / "examples" / name).read_bytes()
+        if crlf:
+            original = original.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         src.write_bytes(original)
         result = subprocess.run([sys.executable, str(ROOT / "local-latex/scripts/compile.py"),
                                  "--offline", str(src), *options], capture_output=True, text=True)
@@ -48,6 +50,15 @@ class LocalBuild(unittest.TestCase):
         self.assertIn(r"\section{Results}", fixed.read_text())
         self.assertIn(r"Research \& development", fixed.read_text())
         self.assertTrue((out / "repair.pdf").is_file())
+
+    def test_windows_line_endings(self):
+        out, result = self.run_example("repair.tex", crlf=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Retry: line 4:", result.stderr)
+        fixed, = out.glob("repair.fixed-*.tex")
+        data = fixed.read_bytes()
+        self.assertEqual(data.count(b"\r\n"), 5)
+        self.assertNotIn(b"\r\r", data)
 
     def test_visual_feedback(self):
         import json

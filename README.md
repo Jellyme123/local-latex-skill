@@ -1,5 +1,7 @@
 # Local LaTeX Skill
 
+[![Windows and Linux](https://github.com/Jellyme123/local-latex-skill/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jellyme123/local-latex-skill/actions/workflows/ci.yml)
+
 Compile LaTeX locally, retry common errors and review rendered PDF pages in Claude Code or Codex.
 
 用一句话让本地 Agent 编译论文、尝试纠错并检查排版。脚本保留原稿，生成 PDF、编译记录、逐页 PNG 和可离线浏览的 HTML 报告。
@@ -50,7 +52,7 @@ python3 local-latex/scripts/compile.py examples/layout.tex
 
 ## 环境与安全
 
-引擎依次查找 TECTONIC_BIN、PATH、技能缓存和已存在的 Codex 内置版本。缺失时下载 [Tectonic 0.17.0](https://github.com/tectonic-typesetting/tectonic/releases/tag/tectonic%400.17.0) 官方包并核对 SHA-256。自动下载面向 macOS 和 Linux 的 x86_64、arm64，以及 Windows x64。本次实测为 Apple Silicon macOS。其他平台需有兼容的可执行文件和 Python wheel。
+引擎依次查找 TECTONIC_BIN、PATH、技能缓存和已存在的 Codex 内置版本。缺失时下载 [Tectonic 0.17.0](https://github.com/tectonic-typesetting/tectonic/releases/tag/tectonic%400.17.0) 官方包并核对 SHA-256。自动下载面向 macOS 和 Linux 的 x86_64、arm64，以及 Windows x64。GitHub Actions 使用 Python 3.12 在 Windows x64 和 Ubuntu x86_64 上测试从零安装、离线回归及两个已安装的脚本。另在 Apple Silicon macOS 上做了本地测试。其他平台需有兼容的可执行文件和 Python wheel。
 
 渲染依赖通过 pip 安装到用户缓存，不改动系统 Python 包。可用 LOCAL_LATEX_HOME 改变默认的 `~/.cache/local-latex`。Tectonic 自行管理 TeX 宏包缓存。首次编译新文档可能需要下载额外资源。中文排版可用 xeCJK 和本机中文字体。依赖 LuaLaTeX 或 shell escape 的项目不适用。
 
