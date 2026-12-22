@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class LocalBuild(unittest.TestCase):
     def test_build_and_failed_rebuild(self):
-        with tempfile.TemporaryDirectory(prefix="本地 latex ") as tmp:
+        with tempfile.TemporaryDirectory(prefix="\u672c\u5730 latex ") as tmp:
             src = Path(tmp) / "main file.tex"
             src.write_bytes((ROOT / "examples/hello.tex").read_bytes())
             cmd = [sys.executable, str(ROOT / "local-latex/scripts/compile.py"),

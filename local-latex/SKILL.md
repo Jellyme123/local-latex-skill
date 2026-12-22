@@ -1,6 +1,6 @@
 ---
 name: local-latex
-description: Compile LaTeX to PDF locally, bootstrap Tectonic, retry common TeX errors and review rendered pages. Use for 本地编译 LaTeX、自动纠错、检查 PDF 排版、公式溢出或空白页.
+description: Compile LaTeX to PDF locally with Tectonic, fix common TeX errors, and review rendered pages for layout issues such as overflowing equations and blank pages.
 ---
 
 Run on the user's local terminal with Python 3.10+ and pip. If only hosted execution is available, explain the boundary and provide the local command. Never upload source to a compiler. Only build trusted projects. Keep shell escape disabled.
